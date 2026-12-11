@@ -3,18 +3,21 @@ import { resolve } from "node:path";
 import { countLines, getConfig } from "./anthropic.js";
 
 /**
- * Build a deny/allow response compatible with Claude Code PreToolUse and Cursor preToolUse.
+ * Response for calls this hook has no reason to block.
+ *
+ * Claude Code: an empty object means "no decision", so the normal permission flow
+ * applies. Never return permissionDecision "allow" here: it skips the user's
+ * permission prompt for every Bash and Read call.
+ * Cursor: its events are camelCase and its schema expects an explicit permission.
  */
-export function allowResponse() {
-  return {
-    permission: "allow",
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "allow",
-    },
-  };
+export function passResponse(event) {
+  const eventName = event?.hook_event_name || event?.hookEventName || "";
+  return /^[a-z]/.test(eventName) ? { permission: "allow" } : {};
 }
 
+/**
+ * Deny response compatible with Claude Code PreToolUse and Cursor preToolUse.
+ */
 export function denyResponse(reason) {
   return {
     permission: "deny",
@@ -173,7 +176,7 @@ export function handleHookEvent(event) {
     (event?.file_path && event?.content !== undefined && !toolName)
   ) {
     const decision = decideFileRead(event);
-    return decision.allow ? allowResponse() : denyResponse(decision.reason);
+    return decision.allow ? passResponse(event) : denyResponse(decision.reason);
   }
 
   // Cursor beforeShellExecution
@@ -181,13 +184,13 @@ export function handleHookEvent(event) {
     const decision = decideBashRead({
       tool_input: { command: event.command || getShellCommand(event) },
     });
-    return decision.allow ? allowResponse() : denyResponse(decision.reason);
+    return decision.allow ? passResponse(event) : denyResponse(decision.reason);
   }
 
   const normalized = String(toolName).toLowerCase();
   if (normalized === "read" || normalized.endsWith(":read")) {
     const decision = decideFileRead(event);
-    return decision.allow ? allowResponse() : denyResponse(decision.reason);
+    return decision.allow ? passResponse(event) : denyResponse(decision.reason);
   }
 
   if (
@@ -197,10 +200,10 @@ export function handleHookEvent(event) {
     normalized.endsWith(":shell")
   ) {
     const decision = decideBashRead(event);
-    return decision.allow ? allowResponse() : denyResponse(decision.reason);
+    return decision.allow ? passResponse(event) : denyResponse(decision.reason);
   }
 
-  return allowResponse();
+  return passResponse(event);
 }
 
 export async function readStdin() {

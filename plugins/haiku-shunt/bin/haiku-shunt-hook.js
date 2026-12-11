@@ -11,14 +11,8 @@ try {
   writeHookResponse(response);
   process.exit(0);
 } catch (err) {
-  // Fail open — never brick the agent on hook errors
+  // Never brick the agent on hook errors. Exit code 1 with no output is a
+  // non-blocking error in Claude Code and Cursor, and it approves nothing.
   console.error(`[haiku-shunt] hook error: ${err.message}`);
-  writeHookResponse({
-    permission: "allow",
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "allow",
-    },
-  });
-  process.exit(0);
+  process.exit(1);
 }
