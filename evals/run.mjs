@@ -2,6 +2,7 @@
 /**
  * Offline evals for hook routing — no API key required.
  */
+import { spawnSync } from "node:child_process";
 import { writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -148,6 +149,50 @@ function assert(name, cond, detail = "") {
     content: "x\n".repeat(400),
   });
   assert("beforeReadFile blocks large content", r.permission === "deny");
+}
+
+// Calls that are not blocked must keep the normal permission flow
+for (const [name, tool_name, tool_input] of [
+  ["Bash command", "Bash", { command: "rm -rf ./x" }],
+  ["small Read", "Read", { file_path: small }],
+  ["unknown tool", "Write", { file_path: small }],
+]) {
+  const r = handleHookEvent({
+    hook_event_name: "PreToolUse",
+    tool_name,
+    tool_input,
+  });
+  assert(
+    `Claude Code: no decision on ${name}`,
+    JSON.stringify(r) === "{}",
+    JSON.stringify(r),
+  );
+}
+{
+  const r = handleHookEvent({
+    hook_event_name: "beforeShellExecution",
+    command: "ls",
+  });
+  assert(
+    "Cursor: explicit permission on pass-through",
+    JSON.stringify(r) === '{"permission":"allow"}',
+    JSON.stringify(r),
+  );
+}
+{
+  const hook = join(
+    __dirname,
+    "../plugins/haiku-shunt/bin/haiku-shunt-hook.js",
+  );
+  const r = spawnSync(process.execPath, [hook], {
+    input: "not json",
+    encoding: "utf8",
+  });
+  assert(
+    "hook error approves nothing",
+    r.status === 1 && r.stdout === "",
+    `status=${r.status} stdout=${r.stdout}`,
+  );
 }
 
 // helpers
